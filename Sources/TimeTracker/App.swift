@@ -121,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     func showCalendar() {
         popover.performClose(nil)
         store.refresh()
+        store.calendarWeek = CalendarView.weekStart(store.now)
         if window == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 780),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -136,10 +137,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
         NSApp.setActivationPolicy(.regular)
         window?.makeKeyAndOrderFront(nil)
+        store.setCalendarVisible(true)
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func windowWillClose(_ notification: Notification) { NSApp.setActivationPolicy(.accessory) }
+    func windowWillClose(_ notification: Notification) {
+        store.setCalendarVisible(false)
+        NSApp.setActivationPolicy(.accessory)
+    }
+    func windowDidMiniaturize(_ notification: Notification) { store.setCalendarVisible(false) }
+    func windowDidDeminiaturize(_ notification: Notification) { store.setCalendarVisible(true) }
+    func applicationDidHide(_ notification: Notification) { store?.setCalendarVisible(false) }
+    func applicationDidUnhide(_ notification: Notification) {
+        store?.setCalendarVisible(window?.isVisible == true && window?.isMiniaturized == false)
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showCalendar(); return true }
     func applicationWillTerminate(_ notification: Notification) { store?.pause() }

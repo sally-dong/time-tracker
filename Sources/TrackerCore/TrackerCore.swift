@@ -59,12 +59,14 @@ public struct TrackerData: Codable, Equatable {
     public mutating func start(at date: Date) {
         guard active == nil, projects.contains(where: { $0.id == selectedProjectID }) else { return }
         active = RunningSession(id: UUID(), projectID: selectedProjectID, start: date, checkpoint: date)
+        mergeNearbyEntries(at: date)
     }
 
     public mutating func pause(at date: Date) {
         guard let running = active else { return }
         if date > running.start { entries.append(running.entry(until: date)) }
         active = nil
+        mergeNearbyEntries(at: date, keeping: running.id)
     }
 
     public mutating func select(_ projectID: UUID, at date: Date) {
@@ -85,6 +87,7 @@ public struct TrackerData: Codable, Equatable {
         if let running = active, running.projectID == entry.projectID, running.start == end {
             entries.removeAll { $0.id == entryID }
             active?.start = entry.start
+            mergeNearbyEntries(at: now)
         } else {
             entry.end = end
             try saveEntry(entry, now: now)
@@ -101,18 +104,55 @@ public struct TrackerData: Codable, Equatable {
         guard projects.contains(where: { $0.id == entry.projectID }) else { throw TrackerError.missingProject }
         guard entry.end > entry.start else { throw TrackerError.invalidRange }
         guard entry.end <= now.addingTimeInterval(1) else { throw TrackerError.futureTime }
-        let others = visibleEntries(at: now).filter { $0.id != entry.id }
-        guard !others.contains(where: { $0.start < entry.end && entry.start < $0.end }) else {
-            throw TrackerError.overlap
+        var merged = entry
+        var mergedIDs: Set<UUID> = [entry.id]
+        var others = visibleEntries(at: now).filter { $0.id != entry.id }
+        // Expand until every overlap is included, even if a merge reaches another
+        // block. Validate the whole union before changing any saved or running time.
+        while let index = others.firstIndex(where: { $0.start < merged.end && merged.start < $0.end }) {
+            let overlap = others.remove(at: index)
+            guard overlap.projectID == entry.projectID else { throw TrackerError.overlap }
+            merged.start = min(merged.start, overlap.start)
+            merged.end = max(merged.end, overlap.end)
+            mergedIDs.insert(overlap.id)
         }
-        if active?.id == entry.id { active = nil }
-        entries.removeAll { $0.id == entry.id }
-        entries.append(entry)
+        entries.removeAll { mergedIDs.contains($0.id) }
+        if let running = active, running.id != entry.id, mergedIDs.contains(running.id) {
+            // Adding missed time to the running project keeps its timer running.
+            active?.start = merged.start
+        } else {
+            if active?.id == entry.id { active = nil }
+            entries.append(merged)
+        }
+        mergeNearbyEntries(at: now, keeping: entry.id)
     }
 
     public mutating func deleteEntry(_ id: UUID) {
         entries.removeAll { $0.id == id }
         if active?.id == id { active = nil }
+        mergeNearbyEntries(at: Date())
+    }
+
+    /// Join consecutive same-project blocks, including gaps of up to two minutes.
+    /// Sorting the whole timeline keeps another project's time from being swallowed.
+    public mutating func mergeNearbyEntries(at now: Date, keeping preferredID: UUID? = nil) {
+        let activeID = active?.id
+        var merged: [TimeEntry] = []
+        for entry in visibleEntries(at: now).sorted(by: { $0.start < $1.start }) {
+            if var previous = merged.last, previous.projectID == entry.projectID,
+               entry.start.timeIntervalSince(previous.end) <= 120 {
+                merged.removeLast()
+                previous.end = max(previous.end, entry.end)
+                if entry.id == activeID || (previous.id != activeID && entry.id == preferredID) {
+                    previous.id = entry.id
+                }
+                merged.append(previous)
+            } else {
+                merged.append(entry)
+            }
+        }
+        entries = merged.filter { $0.id != activeID }
+        if let running = merged.first(where: { $0.id == activeID }) { active?.start = running.start }
     }
 
     public mutating func saveProject(_ project: Project) throws {

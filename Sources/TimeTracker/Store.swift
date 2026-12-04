@@ -8,6 +8,7 @@ import TrackerCore
 final class TrackerStore: ObservableObject {
     @Published private(set) var data: TrackerData
     @Published var now = Date()
+    @Published var calendarWeek = CalendarView.weekStart(Date())
     @Published var error: String?
     @Published var notice: String?
     @Published private(set) var loginStatus = SMAppService.mainApp.status
@@ -15,6 +16,7 @@ final class TrackerStore: ObservableObject {
     let preview: Bool
     private var loadFailed = false
     private var timer: Timer?
+    private var calendarVisible = false
     private var idleWatch: Timer?
     private var idleBreak: (entryID: UUID, projectID: UUID, start: Date, stoppedAt: Date)?
     /// `-IdleLimitSeconds 20` as a launch argument shortens the limit for testing.
@@ -34,12 +36,14 @@ final class TrackerStore: ObservableObject {
                 .appendingPathComponent("TimeTracker")
         file = DataFile(url: directory.appendingPathComponent("time-data.json"))
         do {
-            data = try file.load()
+            let saved = try file.load()
+            data = saved
             if data.active != nil {
                 data.recoverInterruptedSession()
-                try file.save(data)
                 notice = "An interrupted timer was saved up to its last checkpoint and paused."
             }
+            data.mergeNearbyEntries(at: Date())
+            if data != saved { try file.save(data) }
         } catch {
             data = TrackerData()
             self.error = "Could not open your time data: \(error.localizedDescription)"
@@ -102,14 +106,20 @@ final class TrackerStore: ObservableObject {
         loginStatus = SMAppService.mainApp.status
     }
 
+    func setCalendarVisible(_ visible: Bool) {
+        calendarVisible = visible
+        if visible { now = Date() }
+        updateTimer()
+    }
+
     private func updateTimer() {
-        guard isRunning else { timer?.invalidate(); timer = nil; return }
+        guard isRunning || calendarVisible else { timer?.invalidate(); timer = nil; return }
         guard timer == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.now = Date()
-                if Self.idleTime >= self.idleLimit { self.stopForIdle(); return }
+                if self.isRunning && Self.idleTime >= self.idleLimit { self.stopForIdle(); return }
                 if let active = self.data.active, self.now.timeIntervalSince(active.checkpoint) >= 30 {
                     self.change { $0.active?.checkpoint = self.now }
                 }

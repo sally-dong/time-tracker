@@ -43,9 +43,10 @@ To change the icon, regenerate both from the new art.
 - Closing the calendar leaves the menu bar app running. **Quit Time Tracker** stops the timer and exits.
 - After 15 minutes without keyboard, mouse, or trackpad input, the timer stops at the last input. When you return, it restarts and asks whether to include the time away; including it joins the gap to the earlier block. This also applies if the Mac locks or sleeps after idling starts.
 - Sleep, screen lock, and switching users also stop the timer at the last input rather than at the lock. It stays paused when you return.
-- Change weeks with the arrows or **Today**. Scroll vertically through the 24-hour calendar.
+- Opening the calendar returns to the current week. Change weeks with the arrows or **Today**, and scroll vertically through the 24-hour calendar. The current-time line advances automatically while the calendar is visible, even when tracking is paused.
 - Click an empty slot or **Add time** to record missed time. Click a block to edit its project, dates, and times, or to delete it. Saving the active block pauses the timer.
-- Blocks cannot overlap or end in the future. Blocks spanning midnight appear on each day they cover; totals use actual elapsed time, including across daylight saving changes.
+- Consecutive blocks for the same project merge when they overlap or are at most two minutes apart; the short gap is included. This applies to existing history, manual edits, and pausing/resuming, and never merges across another project's block. Adding missed time near the running project extends that block and keeps its timer running. Overlaps with a different project and blocks ending in the future are rejected.
+- Short blocks display only their color instead of being enlarged to fit text. Blocks spanning midnight appear on each day they cover; totals use actual elapsed time, including across daylight saving changes.
 - Add projects with the sidebar's **+**. Right-click a project to rename or recolor it; existing blocks take the new color.
 
 ## Local data
@@ -60,7 +61,7 @@ A running timer checkpoints every 30 seconds. After a crash or unexpected shutdo
 ./Scripts/check.sh
 ```
 
-Six checks cover project switching, interruption recovery, edit validation, midnight and daylight saving totals, file persistence, and including idle time. The runner needs only Apple's Command Line Tools, not Xcode.
+Eight checks cover project switching, interruption recovery, edit validation, merging overlaps and short gaps, midnight and daylight saving totals, file persistence, and including idle time. The runner needs only Apple's Command Line Tools, not Xcode.
 
 For a visual demo isolated from your real data and login settings:
 

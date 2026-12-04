@@ -4,7 +4,7 @@ import TrackerCore
 
 struct CalendarView: View {
     @EnvironmentObject private var store: TrackerStore
-    @State private var week = Self.weekStart(Date())
+    private var week: Date { store.calendarWeek }
     @State private var entryDraft: EntryDraft?
     @State private var projectDraft: Project?
     @State private var showNewProject = false
@@ -110,7 +110,7 @@ struct CalendarView: View {
             Spacer()
             HStack(spacing: 5) {
                 Button { moveWeek(-1) } label: { Image(systemName: "chevron.left") }.help("Previous week").accessibilityLabel("Previous week")
-                Button("Today") { week = Self.weekStart(Date()) }
+                Button("Today") { store.calendarWeek = Self.weekStart(Date()) }
                 Button { moveWeek(1) } label: { Image(systemName: "chevron.right") }.help("Next week").accessibilityLabel("Next week")
             }.controlSize(.regular)
             Button { addTime(at: Date().addingTimeInterval(-3600)) } label: { Label("Add time", systemImage: "plus") }
@@ -175,13 +175,13 @@ struct CalendarView: View {
         let next = calendar.date(byAdding: .day, value: 1, to: day)!
         return store.data.visibleEntries(at: store.now).filter { $0.start < next && $0.end >= day }
     }
-    private func moveWeek(_ offset: Int) { week = calendar.date(byAdding: .day, value: offset * 7, to: week)! }
+    private func moveWeek(_ offset: Int) { store.calendarWeek = calendar.date(byAdding: .day, value: offset * 7, to: week)! }
     private func newProject() {
         showNewProject = true
         projectDraft = Project(name: "", color: Palette.names[store.data.projects.count % Palette.names.count])
     }
     private func addTime(at start: Date) {
-        guard start < Date() else { store.error = "Choose a time in the past to add a block."; return }
+        guard start < Date() else { return }
         let rounded = calendar.date(bySetting: .second, value: 0, of: start) ?? start
         entryDraft = EntryDraft(entry: TimeEntry(projectID: store.data.selectedProjectID, start: rounded,
                                                 end: min(rounded.addingTimeInterval(3600), Date())), existing: false)
@@ -226,19 +226,21 @@ private struct DayColumn: View {
                     Button { edit(entry) } label: {
                         HStack(alignment: .top, spacing: 5) {
                             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3)
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 3) {
-                                    if entry.id == activeID { Image(systemName: "timer").font(.system(size: 9)) }
-                                    Text(p.name).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                                }
-                                if layout.height >= 40 {
-                                    Text("\(compactTime(entry.start))–\(entry.id == activeID ? "now" : compactTime(entry.end))")
-                                        .font(.system(size: 9)).lineLimit(1)
-                                }
-                                if layout.height >= 60 {
-                                    Text(TimeFormat.short(entry.duration)).font(.system(size: 10)).opacity(0.75).lineLimit(1)
-                                }
-                            }.padding(.vertical, layout.height < 30 ? 2 : 6)
+                            if layout.height >= 26 {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 3) {
+                                        if entry.id == activeID { Image(systemName: "timer").font(.system(size: 9)) }
+                                        Text(p.name).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                                    }
+                                    if layout.height >= 40 {
+                                        Text("\(compactTime(entry.start))–\(entry.id == activeID ? "now" : compactTime(entry.end))")
+                                            .font(.system(size: 9)).lineLimit(1)
+                                    }
+                                    if layout.height >= 60 {
+                                        Text(TimeFormat.short(entry.duration)).font(.system(size: 10)).opacity(0.75).lineLimit(1)
+                                    }
+                                }.padding(.vertical, 6)
+                            }
                             Spacer(minLength: 0)
                         }.padding(.leading, 3).padding(.trailing, 3)
                             .frame(width: width, height: layout.height, alignment: .topLeading)
@@ -283,14 +285,15 @@ private struct DayColumn: View {
         var groupStart = 0
         for entry in entries.sorted(by: { position($0.start) < position($1.start) }) {
             let top = position(max(day, entry.start))
-            let height = max(20, position(min(nextDay, entry.end)) - top - 2)
+            let bottom = max(top, position(min(nextDay, entry.end)))
+            let height = max(1, bottom - top - 2)
             if top >= (bottoms.max() ?? 0) {
                 for index in groupStart..<result.count { result[index].laneCount = max(1, bottoms.count) }
                 groupStart = result.count
                 bottoms = []
             }
             let lane = bottoms.firstIndex(where: { $0 <= top }) ?? bottoms.count
-            if lane == bottoms.count { bottoms.append(top + height + 2) } else { bottoms[lane] = top + height + 2 }
+            if lane == bottoms.count { bottoms.append(bottom) } else { bottoms[lane] = bottom }
             result.append(BlockLayout(entry: entry, y: top, height: height, lane: lane))
         }
         for index in groupStart..<result.count { result[index].laneCount = max(1, bottoms.count) }
